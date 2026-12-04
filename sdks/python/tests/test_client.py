@@ -101,6 +101,93 @@ def test_success_preserves_wire_body_and_headers(isolated_io, asynchronous):
     client.close()
 
 
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_extra_labels_merge_group_and_do_not_leak(isolated_io, asynchronous):
+    labels = {"app": "synthetic", "env": "dev"}
+    client = make_client(labels=labels)
+    extra = {"event": "user_action", "env": "test"}
+    with patch("lokikit.client.time.time_ns", side_effect=range(1000, 1007)):
+        client.push("base")
+        client.push("action-one", extra_labels=extra)
+        client.push("action-two", extra_labels={"env": "test", "event": "user_action"})
+        client.push("performance", extra_labels={"event": "performance"})
+        client.push("empty", extra_labels={})
+        client.push("equivalent-base", extra_labels={"env": "dev"})
+        client.push("base-after")
+    extra["event"] = "changed-after-push"
+    expected = {"streams": [
+        {"stream": labels, "values": [
+            ["1000", "base"], ["1004", "empty"],
+            ["1005", "equivalent-base"], ["1006", "base-after"],
+        ]},
+        {"stream": {"app": "synthetic", "env": "test", "event": "user_action"},
+         "values": [["1001", "action-one"], ["1002", "action-two"]]},
+        {"stream": {"app": "synthetic", "env": "dev", "event": "performance"},
+         "values": [["1003", "performance"]]},
+    ]}
+    if asynchronous:
+        asyncio.run(client.aflush())
+        actual = isolated_io.sessions[0].post.call_args.kwargs["json"]
+        isolated_io.urlopen.assert_not_called()
+    else:
+        client.flush()
+        actual = json.loads(isolated_io.urlopen.call_args.args[0].data)
+        isolated_io.session_factory.assert_not_called()
+    assert actual == expected
+    assert client.labels == {"app": "synthetic", "env": "dev"}
+    assert client._buffer == []
+    assert client.dropped_entries == 0
+    with patch("lokikit.client.time.time_ns", return_value=2000):
+        client.push("next-batch")
+    client.flush()
+    assert json.loads(isolated_io.urlopen.call_args.args[0].data) == {
+        "streams": [{"stream": labels, "values": [["2000", "next-batch"]]}]
+    }
+    client.close()
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_empty_extra_labels_preserve_legacy_buffer_and_stream(isolated_io, asynchronous):
+    client = make_client(labels={"app": "synthetic"})
+    with patch("lokikit.client.time.time_ns", side_effect=[1000, 2000]):
+        client.push("none", extra_labels=None)
+        client.push("empty", extra_labels={})
+    assert client._buffer == [("1000", "none"), ("2000", "empty")]
+    if asynchronous:
+        asyncio.run(client.aflush())
+        actual = isolated_io.sessions[0].post.call_args.kwargs["json"]
+    else:
+        client.flush()
+        actual = json.loads(isolated_io.urlopen.call_args.args[0].data)
+    assert actual == {"streams": [{
+        "stream": {"app": "synthetic"},
+        "values": [["1000", "none"], ["2000", "empty"]],
+    }]}
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_mixed_label_batch_failure_counts_entries_without_leaking_labels(isolated_io, asynchronous):
+    client = make_client(batch_size=2 if not asynchronous else 20)
+    client.push("base")
+    error = TimeoutError("synthetic mixed-label failure")
+    isolated_io.urlopen.side_effect = error
+    isolated_io.response_entry_error = error
+    client.push("labeled", extra_labels={"event": "user_action"})
+    if asynchronous:
+        with pytest.raises(TimeoutError):
+            asyncio.run(client.aflush())
+    assert client.dropped_entries == 2
+    assert client._buffer == []
+    isolated_io.urlopen.side_effect = None
+    client.push("next-batch")
+    client.flush()
+    body = json.loads(isolated_io.urlopen.call_args.args[0].data)
+    assert len(body["streams"]) == 1
+    assert body["streams"][0]["stream"] == {}
+    assert [line for _, line in body["streams"][0]["values"]] == ["next-batch"]
+    assert client.dropped_entries == 2
+
+
 def test_empty_flush_close_and_counter_read_have_no_side_effects(isolated_io, capsys, caplog):
     client = make_client()
     timers_before = tuple(isolated_io.timers)

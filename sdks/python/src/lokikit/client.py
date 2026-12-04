@@ -10,6 +10,8 @@ from typing import Any
 
 DEFAULT_ENDPOINT = "http://localhost:3100/loki/api/v1/push"
 
+_BufferedEntry = tuple[str, str] | tuple[str, str, dict[str, str]]
+
 
 class LokiClient:
     """Batching client that pushes structured JSON logs to Loki.
@@ -42,7 +44,7 @@ class LokiClient:
         self.flush_interval = flush_interval
         self.token = token
 
-        self._buffer: list[tuple[str, str]] = []  # (nano_ts, line)
+        self._buffer: list[_BufferedEntry] = []  # (nano_ts, line[, merged_labels])
         self._lock = threading.Lock()
         self._dropped_entries = 0
         self._timer: threading.Timer | None = None
@@ -62,10 +64,13 @@ class LokiClient:
             return self._dropped_entries
 
     def push(self, line: str, extra_labels: dict[str, str] | None = None) -> None:
-        """Buffer a log line. Flushes automatically when batch_size is reached."""
+        """Buffer a line with per-entry label overrides; flush at batch_size."""
         ts = str(int(time.time_ns()))
         with self._lock:
-            self._buffer.append((ts, line))
+            entry: _BufferedEntry = (ts, line)
+            if extra_labels:
+                entry = (ts, line, {**self.labels, **extra_labels})
+            self._buffer.append(entry)
             if len(self._buffer) >= self.batch_size:
                 self._flush_locked()
 
@@ -155,12 +160,13 @@ class LokiClient:
             if not delivered:
                 self._dropped_entries += len(entries)
 
-    def _build_body(self, entries: list[tuple[str, str]]) -> dict[str, Any]:
-        return {
-            "streams": [
-                {
-                    "stream": self.labels,
-                    "values": [[ts, line] for ts, line in entries],
-                }
-            ]
-        }
+    def _build_body(self, entries: list[_BufferedEntry]) -> dict[str, Any]:
+        streams: dict[tuple[tuple[str, str], ...], dict[str, Any]] = {}
+        for entry in entries:
+            ts, line = entry[:2]
+            labels = entry[2] if len(entry) == 3 else self.labels
+            key = tuple(sorted(labels.items()))
+            if key not in streams:
+                streams[key] = {"stream": labels, "values": []}
+            streams[key]["values"].append([ts, line])
+        return {"streams": list(streams.values())}
