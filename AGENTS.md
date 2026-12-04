@@ -14,6 +14,9 @@ the protocol below. Tool-specific files (CLAUDE.md etc.) only point here.
 2. The leaf `tech-context.md` of every layer you touch
    (`python3 .shared-ci/scripts/context/_context.py contexts <path>` after one `scripts/verify`)
 3. Guides: `README.md`, `sdks/README.md`, `docs/onboarding-checklist.md`
+4. Repo-local skill: `skills/loki-telemetry-integration/SKILL.md` — L0 entry for
+   wiring an app into the local Loki + Grafana stack, label conventions, and SDK
+   / dashboard recipes (`references/sdk-and-dashboard-recipes.md`)
 
 Layers (independent; no SDK depends on another):
 
