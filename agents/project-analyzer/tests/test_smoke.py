@@ -6,12 +6,14 @@ Runnable both via pytest and directly:
 """
 from __future__ import annotations
 
+import io
 import json
 import os
+import runpy
 import socket
 import sys
 import unittest
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -22,7 +24,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from lib.analyzer import summarize_actions, summarize_performance  # noqa: E402
+from lib.analyzer import (  # noqa: E402
+    _action_name, _duration_ms, _error_key, _is_error_entry, _try_logfmt,
+    summarize_actions, summarize_performance,
+)
 from lib import dashboard_reporter  # noqa: E402
 from lib.config import load_config  # noqa: E402
 from lib.loki_client import LokiClient, LogEntry, QueryResult  # noqa: E402
@@ -120,6 +125,31 @@ def _fake_loki_payload(lines):
     }
 
 
+class AuditProjectTests(unittest.TestCase):
+    def test_dashboard_repo_preference_fallback_and_scan_exclusions(self):
+        audit_script = ROOT.parents[1] / "scripts" / "audit-projects.py"
+        for repos in (("shared-telemetry",), ("LokiKit",), ("shared-telemetry", "LokiKit"), ()):
+            with self.subTest(repos=repos), TemporaryDirectory() as tmp:
+                dev_dir = Path(tmp)
+                (dev_dir / "example-app").mkdir()
+                for name in repos:
+                    dashboards = dev_dir / name / "stack" / "grafana" / "dashboards"
+                    dashboards.mkdir(parents=True)
+                    (dashboards / "example-app.json").write_text("{}")
+                with patch.dict(os.environ, {"DEV_DIR": str(dev_dir)}):
+                    audit = runpy.run_path(str(audit_script))
+                expected_repo = "shared-telemetry" if "shared-telemetry" in repos else "LokiKit"
+                self.assertEqual(audit["TELEMETRY_DIR"], dev_dir / expected_repo)
+                self.assertEqual(audit["check_dashboard"]("Example_App"), bool(repos))
+                self.assertFalse(audit["check_dashboard"]("missing-app"))
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    audit["main"]()
+                self.assertIn("example-app", output.getvalue())
+                self.assertNotIn("shared-telemetry", output.getvalue())
+                self.assertNotIn("LokiKit", output.getvalue())
+
+
 class ConfigTests(unittest.TestCase):
     def test_loads_all_known_projects(self):
         cfg = load_config(CONFIG_PATH)
@@ -201,6 +231,86 @@ class AnalyzerTests(unittest.TestCase):
         self.assertGreaterEqual(perf.p95_ms, 90)
         self.assertLessEqual(perf.p95_ms, 100)
         self.assertEqual(perf.slowest_ops[0][0], "load")
+
+
+class SDKWireFormatTests(unittest.TestCase):
+    def test_logfmt_quotes_escapes_empty_and_embedded_equals(self):
+        self.assertEqual(
+            _try_logfmt(r'action="load view" message="failed \"safely\"" code=E=42 empty=""'),
+            {"action": "load view", "message": 'failed "safely"', "code": "E=42", "empty": ""},
+        )
+        for line in ("", "plain event", 'action="unterminated', '{"broken":'):
+            with self.subTest(line=line):
+                self.assertIsNone(_try_logfmt(line))
+
+    def test_swift_logfmt_apostrophes_and_trailing_tokens_preserve_performance(self):
+        for suffix in ("", " trailing", " trailing'", ' ignored="unterminated'):
+            with self.subTest(suffix=suffix):
+                line = "action=render duration_ms=25 note=can't_retry" + suffix
+                fields = _try_logfmt(line)
+                self.assertIsNotNone(fields)
+                self.assertEqual(fields["note"], "can't_retry")
+                entry = LogEntry(1, line, {"event": "performance"})
+                perf = summarize_performance(QueryResult("q", (entry,), False))
+                self.assertEqual(perf.samples, 1)
+                self.assertEqual(perf.p95_ms, 25)
+                self.assertEqual(perf.slowest_ops, (("render", 25),))
+        self.assertEqual(
+            _try_logfmt(r'''path=C:\cache message="can't \"retry\" \\ now" trailing' '''),
+            {"path": r"C:\cache", "message": 'can\'t "retry" \\ now'},
+        )
+
+    def test_swift_logfmt_and_web_json_actions_and_errors(self):
+        entries = (
+            LogEntry(1, 'action="load view" status=ok error=false', {"event": "user_action"}),
+            LogEntry(2, "action=save status=error error_code=HTTP500", {"event": "user_action"}),
+            LogEntry(3, '{"event":"user_action","action":"click"}', {"event": "user_action"}),
+            LogEntry(4, '{"event":"user_action","error_type":"HTTP500","error":true}',
+                     {"event": "user_action"}),
+            LogEntry(5, "code=E42", {"event": "error"}),
+        )
+        stats = summarize_actions(QueryResult("q", entries, False))
+        self.assertEqual(stats.total, 5)
+        self.assertEqual(stats.errors, 3)
+        self.assertEqual(stats.top_errors, (("HTTP500", 2), ("E42", 1)))
+        self.assertEqual(_action_name(entries[0]), "load view")
+        self.assertEqual(_action_name(entries[2]), "click")
+        self.assertEqual(_action_name(LogEntry(6, "count=1", {"event": "user_action"})), "user_action")
+        self.assertEqual(_error_key(LogEntry(7, "", {"event": "error"})), "error")
+        self.assertTrue(_is_error_entry(LogEntry(8, "duration_ms=12", {"event": "load.failed"})))
+        self.assertFalse(_is_error_entry(LogEntry(9, "status=ok", {"event": "user_action"})))
+
+    def test_swift_and_web_performance_durations_and_names(self):
+        entries = (
+            LogEntry(1, "action=load duration_ms=12.5", {"event": "performance"}),
+            LogEntry(2, '{"event":"performance","action":"render","duration_ms":25}',
+                     {"event": "performance"}),
+            LogEntry(3, "duration=0.1", {"event": "performance"}),
+            LogEntry(4, "duration_ms=50", {"event": "load.completed"}),
+            LogEntry(5, '{"name":"legacy","duration_ms":5}', {"stream": "performance"}),
+        )
+        perf = summarize_performance(QueryResult("q", entries, False))
+        self.assertEqual(perf.samples, 5)
+        self.assertEqual(perf.p50_ms, 25)
+        self.assertEqual(perf.p95_ms, 100)
+        self.assertEqual(perf.slowest_ops, (
+            ("performance", 100), ("load.completed", 50), ("render", 25),
+            ("load", 12.5), ("legacy", 5),
+        ))
+
+    def test_duration_aliases_and_invalid_samples(self):
+        for key in ("duration_ms", "latency_ms", "elapsed_ms", "took_ms"):
+            with self.subTest(key=key):
+                self.assertEqual(_duration_ms(LogEntry(1, f"{key}=12.5", {"event": "performance"})), 12.5)
+        for key in ("duration", "latency", "elapsed"):
+            with self.subTest(key=key):
+                self.assertEqual(_duration_ms(LogEntry(1, f"{key}=0.5", {"event": "performance"})), 500)
+                self.assertEqual(_duration_ms(LogEntry(2, f"{key}=50", {"event": "performance"})), 50)
+        for line in ('duration_ms="not a number"', "duration_ms=-1", "duration_ms=nan",
+                     "duration_ms=inf", "duration_ms=true", '{"duration_ms":true}',
+                     'duration_ms="unterminated', "unstructured", ""):
+            with self.subTest(line=line):
+                self.assertIsNone(_duration_ms(LogEntry(1, line, {"event": "performance"})))
 
 
 class LokiClientParseTests(unittest.TestCase):

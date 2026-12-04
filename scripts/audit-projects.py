@@ -7,7 +7,7 @@ Looks for:
   - lokikit / loki-web imports in source files
   - Loki endpoint references in config files
   - docker-compose references to loki
-  - Grafana dashboard JSON files in LokiKit stack
+  - Grafana dashboard JSON files in the shared-telemetry stack (or legacy LokiKit)
 """
 
 import os
@@ -15,7 +15,10 @@ import re
 from pathlib import Path
 
 DEV_DIR = Path(os.environ.get("DEV_DIR") or Path.home() / "Development")
-LOKIKIT_DASHBOARDS = DEV_DIR / "LokiKit" / "stack" / "grafana" / "dashboards"
+TELEMETRY_DIR = DEV_DIR / "shared-telemetry"
+if not TELEMETRY_DIR.exists():
+    TELEMETRY_DIR = DEV_DIR / "LokiKit"
+LOKIKIT_DASHBOARDS = TELEMETRY_DIR / "stack" / "grafana" / "dashboards"
 
 # Patterns that indicate LokiKit integration
 PATTERNS = {
@@ -73,7 +76,7 @@ def check_dashboard(project_name: str) -> bool:
 def main():
     projects = sorted(
         p for p in DEV_DIR.iterdir()
-        if p.is_dir() and not p.name.startswith(".") and p.name != "LokiKit"
+        if p.is_dir() and not p.name.startswith(".") and p.name not in {"shared-telemetry", "LokiKit"}
     )
 
     print(f"{'Project':<30} {'Python':>8} {'Web':>8} {'Swift':>8} {'Endpoint':>10} {'Docker':>8} {'Dashboard':>10} {'Status':>10}")

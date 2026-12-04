@@ -5,6 +5,8 @@ Pure functions over immutable inputs. No I/O here.
 from __future__ import annotations
 
 import json
+import math
+import re
 import statistics
 from dataclasses import dataclass
 from typing import Sequence, Tuple
@@ -56,6 +58,7 @@ class ProjectReport:
 # ---- parsers ----
 
 _ERROR_LEVELS = frozenset({"error", "err", "fatal", "critical"})
+_LOGFMT_FIELD_RE = re.compile(r'(?:^|\s)([^=\s"]+)=("(?:\\.|[^"\\])*"|[^\s"]*)(?=\s|$)')
 
 
 def _try_json(line: str) -> dict | None:
@@ -69,59 +72,83 @@ def _try_json(line: str) -> dict | None:
     return obj if isinstance(obj, dict) else None
 
 
+def _try_logfmt(line: str) -> dict[str, str] | None:
+    fields: dict[str, str] = {}
+    for match in _LOGFMT_FIELD_RE.finditer(line):
+        key, value = match.groups()
+        # Only double quotes delimit logfmt values; apostrophes are literal.
+        if value.startswith('"'):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                continue
+        fields[key] = value
+    return fields or None
+
+
 def _is_error_entry(entry: LogEntry) -> bool:
-    # Check labels first (level, severity).
-    for lbl in ("level", "severity", "status"):
+    for lbl in ("level", "severity", "status", "event"):
         val = entry.labels.get(lbl)
         if val and str(val).lower() in _ERROR_LEVELS:
             return True
-    obj = _try_json(entry.line)
+    if entry.labels.get("event", "").lower().endswith(".failed"):
+        return True
+    obj = _try_json(entry.line) or _try_logfmt(entry.line)
     if obj:
-        for key in ("level", "severity", "status"):
+        for key in ("level", "severity", "status", "event"):
             val = obj.get(key)
             if val and str(val).lower() in _ERROR_LEVELS:
                 return True
-        if obj.get("error") or obj.get("err") or obj.get("exception"):
-            return True
+        for key in ("error", "err", "exception"):
+            val = obj.get(key)
+            if val and str(val).lower() not in {"false", "0", "none", "null"}:
+                return True
     lowered = entry.line.lower()
     return any(marker in lowered for marker in (" error ", "\"error\"", "exception", "traceback", "fatal"))
 
 
 def _error_key(entry: LogEntry) -> str:
-    obj = _try_json(entry.line)
+    obj = _try_json(entry.line) or _try_logfmt(entry.line)
     if obj:
-        for key in ("error_type", "error_code", "code", "action", "name", "message"):
+        for key in ("error_type", "error_code", "code", "action", "name", "message", "event"):
             v = obj.get(key)
             if isinstance(v, (str, int)) and str(v).strip():
                 return str(v)[:120]
+    event = entry.labels.get("event")
+    if event:
+        return event[:120]
     # Fall back to first 80 chars of line.
     return entry.line.strip()[:80] or "<empty>"
 
 
 def _action_name(entry: LogEntry) -> str | None:
-    obj = _try_json(entry.line)
+    obj = _try_json(entry.line) or _try_logfmt(entry.line)
     if obj:
         for key in ("action", "event", "name"):
             v = obj.get(key)
             if isinstance(v, str) and v:
                 return v
-    return entry.labels.get("action")
+    return entry.labels.get("action") or entry.labels.get("event")
 
 
 def _duration_ms(entry: LogEntry) -> float | None:
-    obj = _try_json(entry.line)
+    obj = _try_json(entry.line) or _try_logfmt(entry.line)
     if not obj:
         return None
-    for key in ("duration_ms", "latency_ms", "elapsed_ms", "took_ms"):
+    for key in ("duration_ms", "latency_ms", "elapsed_ms", "took_ms", "duration", "latency", "elapsed"):
         v = obj.get(key)
-        if isinstance(v, (int, float)) and v >= 0:
-            return float(v)
-    # Some formats use seconds.
-    for key in ("duration", "latency", "elapsed"):
-        v = obj.get(key)
-        if isinstance(v, (int, float)) and v >= 0:
-            # Heuristic: > 10 → already ms; otherwise seconds.
-            return float(v) if v > 10 else float(v) * 1000.0
+        if isinstance(v, bool) or not isinstance(v, (str, int, float)):
+            continue
+        try:
+            duration = float(v)
+        except (ValueError, OverflowError):
+            continue
+        if not math.isfinite(duration) or duration < 0:
+            continue
+        # Preserve the seconds heuristic for fields without an explicit unit.
+        if not key.endswith("_ms") and duration <= 10:
+            duration *= 1000.0
+        return duration
     return None
 
 
@@ -268,7 +295,7 @@ def detect_findings(
             detail="No user_action entries in either window; the integration may not be wired up.",
             suggested_fix=(
                 f"Confirm `{project}` is initialized against this Loki stack and emits "
-                f"`stream=user_action` labels."
+                f'`event="user_action"` labels (or legacy `stream="user_action"`).'
             ),
         ))
 

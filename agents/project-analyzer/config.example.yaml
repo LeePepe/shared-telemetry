@@ -40,19 +40,21 @@ thresholds:
   # Minimum baseline action count before silent-failure detection runs.
   silent_failure_min_baseline: 20
 
+# Swift/Web SDKs use event labels; older integrations may use stream labels.
+# For a legacy producer, replace event= with stream= in its selectors below.
 projects:
   - name: example-web
     repo_path: "/path/to/example-web"
     team_lead: "example team"
     loki_app_label: "example-web"
     selectors:
-      user_action: '{app="example-web", stream="user_action"}'
-      performance: '{app="example-web", stream="performance"}'
+      user_action: '{app="example-web", event="user_action"}'
+      performance: '{app="example-web", event="performance"}'
 
   - name: example-ios
     repo_path: "/path/to/example-ios"
     team_lead: "example team"
     loki_app_label: "example-ios"
     selectors:
-      user_action: '{app="example-ios", stream="user_action"}'
-      performance: '{app="example-ios", stream="performance"}'
+      user_action: '{app="example-ios", event="user_action"}'
+      performance: '{app="example-ios", event="performance"}'

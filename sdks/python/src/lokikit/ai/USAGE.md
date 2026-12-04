@@ -9,8 +9,12 @@ do not read environment variables. Pass a token explicitly if the receiver
 requires Bearer authentication. Never include credentials in labels or lines.
 
 - `push(line, extra_labels=None)` buffers a string and may perform blocking
-  HTTP I/O when the batch threshold is reached. `extra_labels` currently has
-  no effect. Labels are constructor-wide, not per entry.
+  HTTP I/O when the batch threshold is reached. Nonempty `extra_labels` merge
+  with constructor labels for that entry only; duplicate keys override the
+  constructor value without changing the client or caller's dictionaries.
+  Entries with equal merged label sets share a stream in each batch. Omitted
+  or empty `extra_labels` retain the constructor-label stream. Keep per-entry
+  labels low-cardinality (for example `event="user_action"` or `"performance"`).
 - `flush()` synchronously attempts delivery and empties the local buffer.
   Transport exceptions are swallowed and entries count as local discards;
   there is no retry/requeue or durable storage. Preparation errors can escape.
