@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import math
-import shlex
+import re
 import statistics
 from dataclasses import dataclass
 from typing import Sequence, Tuple
@@ -58,6 +58,7 @@ class ProjectReport:
 # ---- parsers ----
 
 _ERROR_LEVELS = frozenset({"error", "err", "fatal", "critical"})
+_LOGFMT_FIELD_RE = re.compile(r'(?:^|\s)([^=\s"]+)=("(?:\\.|[^"\\])*"|[^\s"]*)(?=\s|$)')
 
 
 def _try_json(line: str) -> dict | None:
@@ -72,15 +73,16 @@ def _try_json(line: str) -> dict | None:
 
 
 def _try_logfmt(line: str) -> dict[str, str] | None:
-    try:
-        tokens = shlex.split(line)
-    except ValueError:
-        return None
     fields: dict[str, str] = {}
-    for token in tokens:
-        key, separator, value = token.partition("=")
-        if separator and key:
-            fields[key] = value
+    for match in _LOGFMT_FIELD_RE.finditer(line):
+        key, value = match.groups()
+        # Only double quotes delimit logfmt values; apostrophes are literal.
+        if value.startswith('"'):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                continue
+        fields[key] = value
     return fields or None
 
 

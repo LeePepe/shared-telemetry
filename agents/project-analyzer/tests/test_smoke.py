@@ -243,6 +243,23 @@ class SDKWireFormatTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertIsNone(_try_logfmt(line))
 
+    def test_swift_logfmt_apostrophes_and_trailing_tokens_preserve_performance(self):
+        for suffix in ("", " trailing", " trailing'", ' ignored="unterminated'):
+            with self.subTest(suffix=suffix):
+                line = "action=render duration_ms=25 note=can't_retry" + suffix
+                fields = _try_logfmt(line)
+                self.assertIsNotNone(fields)
+                self.assertEqual(fields["note"], "can't_retry")
+                entry = LogEntry(1, line, {"event": "performance"})
+                perf = summarize_performance(QueryResult("q", (entry,), False))
+                self.assertEqual(perf.samples, 1)
+                self.assertEqual(perf.p95_ms, 25)
+                self.assertEqual(perf.slowest_ops, (("render", 25),))
+        self.assertEqual(
+            _try_logfmt(r'''path=C:\cache message="can't \"retry\" \\ now" trailing' '''),
+            {"path": r"C:\cache", "message": 'can\'t "retry" \\ now'},
+        )
+
     def test_swift_logfmt_and_web_json_actions_and_errors(self):
         entries = (
             LogEntry(1, 'action="load view" status=ok error=false', {"event": "user_action"}),
