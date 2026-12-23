@@ -3,11 +3,13 @@ name: review
 # AI review for this repository's PRs.
 # pull_request_target evaluates this file from main, so it takes effect after merge.
 # Codex review runs on this repository's own self-hosted runner, whose service
-# environment selects the review provider (no launcher script). The review caller
-# runs when the repository variable SHARED_CI_REVIEW_RUNNER is 'true'; otherwise
-# it skips rather than queues forever. The hosted Codex completion gate fails
-# closed on that skip. Requiring the new check is a separate Owner ruleset step
-# after positive/negative probe acceptance, with approved settings and live readback.
+# environment selects the review provider (no launcher script). GitHub Actions
+# rejects `vars.*` in reusable-workflow caller `if:` conditions on
+# `pull_request_target` (`startup_failure` with 0 jobs), so `codex-review-target`
+# runs unconditionally like `VoxKit/review.yml` while `codex-review-gate` fails
+# closed unless the review job succeeds. Requiring the check is a separate Owner
+# ruleset step after positive/negative probe acceptance, with approved settings
+# and live readback.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
@@ -23,8 +25,7 @@ concurrency:
 
 jobs:
   codex-review-target:
-    if: vars.SHARED_CI_REVIEW_RUNNER == 'true'
-    uses: LeePepe/shared-ci/.github/workflows/codex-review.yml@fd8a187ef4872aa1aa69c4e9afec9782183cc02d
+    uses: LeePepe/shared-ci/.github/workflows/codex-review.yml@b97433c8185ac6c7a00c981eaaff5fed2d243e9d
     with:
       codex-bin: /opt/homebrew/bin/codex
       rules-file: AGENTS.md
@@ -48,7 +49,7 @@ jobs:
               ;;
             *)
               echo "::error::Codex review must complete with success; skipped, failed, cancelled or unavailable review cannot pass."
-              echo "Check SHARED_CI_REVIEW_RUNNER and trusted runner availability, inspect the Codex review job, then re-run review for this PR head."
+              echo "Check trusted runner availability, inspect the Codex review job, then re-run review for this PR head."
               echo "Owner approval and Kimi success do not substitute for completed Codex review."
               exit 1
               ;;
