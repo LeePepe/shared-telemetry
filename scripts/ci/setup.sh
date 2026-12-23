@@ -3,8 +3,8 @@
 # local clone. Creates .venv (gitignored) with the Python SDK dev extra and the
 # project-analyzer requirements; in GitHub Actions it also puts .venv on PATH,
 # avoids pip download cache growth on persistent self-hosted runners, and
-# selects the newest installed Xcode on hosted macOS runners without failing
-# when non-interactive sudo is unavailable.
+# selects the newest installed Xcode on macOS runners via DEVELOPER_DIR without
+# requiring sudo.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -27,9 +27,9 @@ if [ -n "${GITHUB_PATH:-}" ]; then
     if [ "$(uname -s)" = "Darwin" ]; then
         rm -rf "$root/.build"
         latest="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1 || true)"
-        current_dev_dir="$(xcode-select -p 2>/dev/null || true)"
-        if [ -n "$latest" ] && [ "$current_dev_dir" != "$latest/Contents/Developer" ] && sudo -n true 2>/dev/null; then
-            sudo -n xcode-select -s "$latest"
+        if [ -n "$latest" ] && [ -d "$latest/Contents/Developer" ] && [ -n "${GITHUB_ENV:-}" ]; then
+            export DEVELOPER_DIR="$latest/Contents/Developer"
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
         fi
         swift --version
     fi

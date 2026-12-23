@@ -32,7 +32,9 @@ def main():
         if count != 1:
             raise RuntimeError("expected exactly one immutable fixture pin")
         manifest.write_text(content)
-        run("swift", "package", "resolve", cwd=consumer)
+        cache = root / "spm-cache"
+        cloned = root / "cloned-packages"
+        run("swift", "package", "resolve", "--disable-dependency-cache", "--cache-path", str(cache), cwd=consumer)
         pins = {entry["identity"]: entry["state"] for entry in json.loads((consumer / "Package.resolved").read_text())["pins"]}
         field = "revision" if args.revision else "version"
         if pins["shared-telemetry"][field] != requested:
@@ -44,10 +46,12 @@ def main():
         if args.version and registry["releaseStatus"] != "released":
             raise RuntimeError("release tag ships an unreleased contract")
         run("python3", str(checkout / "sdks/swift/scripts/check_contract.py"), cwd=checkout)
-        run("swift", "build", cwd=consumer)
-        run("swift", "test", cwd=consumer)
+        run("swift", "build", "--disable-dependency-cache", "--cache-path", str(cache), cwd=consumer)
+        run("swift", "test", "--disable-dependency-cache", "--cache-path", str(cache), cwd=consumer)
         run("xcodebuild", "-quiet", "-scheme", "LokiKitConsumer", "-destination", "generic/platform=iOS Simulator",
-            "-derivedDataPath", str(root / "DerivedData"), "CODE_SIGNING_ALLOWED=NO", "build-for-testing", cwd=consumer)
+            "-derivedDataPath", str(root / "DerivedData"), "-clonedSourcePackagesDirPath", str(cloned),
+            "-disablePackageRepositoryCache", "-packageCachePath", str(cache),
+            "CODE_SIGNING_ALLOWED=NO", "build-for-testing", cwd=consumer)
         print(f"SWIFT_CONSUMER_OK {field}={requested} pins={json.dumps(pins, sort_keys=True)}")
 
 
