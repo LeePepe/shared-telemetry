@@ -19,17 +19,23 @@ if [ "$(uname -s)" = "Darwin" ]; then
     export PATH
 fi
 python="${PYTHON:-}"
-if [ -z "$python" ]; then
+if [ -n "$python" ]; then
+    command -v "$python" >/dev/null 2>&1 || { echo "[setup] error: PYTHON=$python not found" >&2; exit 1; }
+    "$python" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null \
+        || { echo "[setup] error: PYTHON=$python must be Python 3.10+" >&2; exit 1; }
+else
     for candidate in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
         if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
             python="$candidate"
             break
         fi
     done
+    [ -n "$python" ] || { echo "[setup] error: Python 3.10+ is required" >&2; exit 1; }
 fi
-[ -n "$python" ] || { echo "[setup] error: Python 3.10+ is required" >&2; exit 1; }
 
-if [ ! -x .venv/bin/python ] || ! .venv/bin/python -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+target_exe="$("$python" -c 'import os, sys; print(os.path.realpath(sys.executable))')"
+venv_exe="$(.venv/bin/python -c 'import os, sys; print(os.path.realpath(sys.executable))' 2>/dev/null || true)"
+if [ ! -x .venv/bin/python ] || [ "$venv_exe" != "$target_exe" ]; then
     rm -rf .venv
     "$python" -m venv .venv
 fi
