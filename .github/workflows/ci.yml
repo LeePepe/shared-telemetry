@@ -2,7 +2,7 @@
 # entry as .githooks/pre-push (scripts/verify); `quality / aggregate` is the
 # quality check the ruleset needs to require.
 #   verify   scripts/verify --policy     contract audit + workflow-lint via the verify entry
-#   build    SwiftSDK layer (macOS 26)   swift build + swift test on the root package
+#   build    SwiftSDK layer (self-hosted macOS)   swift build + swift test on the root package
 #   test     WebSDK, PythonSDK, ProjectAnalyzer layers
 #            npm ci + typecheck + vitest run + tsup build; pytest for both Python trees
 # The Stack layer (Docker Compose + Grafana assets) has no automated gate.
@@ -32,8 +32,8 @@ jobs:
       runs-on: ubuntu-latest
       setup-command: scripts/ci/setup.sh
       verify-command: scripts/verify --policy
-      build-command: scripts/verify --layer SwiftSDK && python3 sdks/swift/scripts/external_consumer.py --revision "$(git rev-parse HEAD)"
-      build-runs-on: macos-26
+      build-command: trap 'rm -rf .build Package.resolved' EXIT && scripts/verify --layer SwiftSDK && python3 sdks/swift/scripts/external_consumer.py --revision "$(git rev-parse HEAD)"
+      build-runs-on: self-hosted
       test-command: scripts/verify --layer WebSDK --layer PythonSDK --layer ProjectAnalyzer
       contract-audit: true
       workflow-lint: true
