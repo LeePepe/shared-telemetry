@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import os
 import re
 import shutil
 import subprocess
@@ -22,7 +23,9 @@ def main():
     if not re.fullmatch(r"[0-9a-f]{40}" if args.revision else r"[0-9]+\.[0-9]+\.[0-9]+", requested):
         parser.error("expected full immutable SHA or exact semver")
     fixture = Path(__file__).resolve().parents[3] / "ai/examples/swift"
-    with tempfile.TemporaryDirectory(prefix="lokikit-swift-consumer-") as directory:
+    runner_temp = os.environ.get("RUNNER_TEMP")
+    temp_dir = runner_temp if runner_temp and Path(runner_temp).is_dir() else None
+    with tempfile.TemporaryDirectory(prefix="lokikit-swift-consumer-", dir=temp_dir) as directory:
         root = Path(directory)
         consumer = root / "consumer"
         shutil.copytree(fixture, consumer)

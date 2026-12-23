@@ -32,7 +32,7 @@ jobs:
       runs-on: ubuntu-latest
       setup-command: scripts/ci/setup.sh
       verify-command: scripts/verify --policy
-      build-command: trap 'rm -rf .build Package.resolved && swift package purge-cache >/dev/null 2>&1 || true' EXIT && scripts/verify --layer SwiftSDK && python3 sdks/swift/scripts/external_consumer.py --revision "$(git rev-parse HEAD)"
+      build-command: trap 'rm -rf .build Package.resolved; swift package purge-cache || true' EXIT && scripts/verify --layer SwiftSDK && python3 sdks/swift/scripts/external_consumer.py --revision "$(git rev-parse HEAD)"
       build-runs-on: self-hosted
       test-command: scripts/verify --layer WebSDK --layer PythonSDK --layer ProjectAnalyzer
       contract-audit: true

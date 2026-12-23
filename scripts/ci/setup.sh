@@ -9,9 +9,27 @@ set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
-python="${PYTHON:-python3}"
+if [ "$(uname -s)" = "Darwin" ]; then
+    for bin_dir in /opt/homebrew/bin /usr/local/bin; do
+        if [ -d "$bin_dir" ]; then
+            PATH="$bin_dir:$PATH"
+            [ -n "${GITHUB_PATH:-}" ] && echo "$bin_dir" >> "$GITHUB_PATH"
+        fi
+    done
+    export PATH
+fi
+python="${PYTHON:-}"
+if [ -z "$python" ]; then
+    for candidate in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+        if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+            python="$candidate"
+            break
+        fi
+    done
+fi
+[ -n "$python" ] || { echo "[setup] error: Python 3.10+ is required" >&2; exit 1; }
 
-if [ ! -x .venv/bin/python ]; then
+if [ ! -x .venv/bin/python ] || ! .venv/bin/python -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
     rm -rf .venv
     "$python" -m venv .venv
 fi
@@ -27,9 +45,12 @@ if [ -n "${GITHUB_PATH:-}" ]; then
     if [ "$(uname -s)" = "Darwin" ]; then
         rm -rf "$root/.build"
         latest="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1 || true)"
-        if [ -n "$latest" ] && [ -d "$latest/Contents/Developer" ] && [ -n "${GITHUB_ENV:-}" ]; then
+        if [ -z "$latest" ] && [ -d /Applications/Xcode.app ]; then
+            latest=/Applications/Xcode.app
+        fi
+        if [ -n "$latest" ] && [ -d "$latest/Contents/Developer" ]; then
             export DEVELOPER_DIR="$latest/Contents/Developer"
-            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+            [ -n "${GITHUB_ENV:-}" ] && echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
         fi
         swift --version
     fi
