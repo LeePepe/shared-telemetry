@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   codex-review-target:
-    uses: LeePepe/shared-ci/.github/workflows/codex-review.yml@b97433c8185ac6c7a00c981eaaff5fed2d243e9d
+    uses: LeePepe/shared-ci/.github/workflows/codex-review.yml@25177317fce216e4471980d0f375a67de05b4148
     with:
       codex-bin: /opt/homebrew/bin/codex
       rules-file: AGENTS.md

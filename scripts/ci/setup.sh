@@ -10,7 +10,9 @@ set -euo pipefail
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
 if [ "$(uname -s)" = "Darwin" ]; then
-    for bin_dir in /opt/homebrew/bin /usr/local/bin; do
+    # Prepend standard macOS toolchain dirs; in GitHub Actions emit /usr/local/bin
+    # before /opt/homebrew/bin so the later GITHUB_PATH entry wins precedence.
+    for bin_dir in /usr/local/bin /opt/homebrew/bin; do
         if [ -d "$bin_dir" ]; then
             PATH="$bin_dir:$PATH"
             [ -n "${GITHUB_PATH:-}" ] && echo "$bin_dir" >> "$GITHUB_PATH"

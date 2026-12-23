@@ -1,9 +1,10 @@
 # Caller of the shared-ci fail-closed quality gate. Every lane runs the same
 # entry as .githooks/pre-push (scripts/verify); `quality / aggregate` is the
 # quality check the ruleset needs to require.
-#   verify   scripts/verify --policy     contract audit + workflow-lint via the verify entry
-#   build    SwiftSDK layer (self-hosted macOS)   swift build + swift test on the root package
-#   test     WebSDK, PythonSDK, ProjectAnalyzer layers
+#   meta     select, contract, workflow-lint, test-integrity, aggregate (ci-light)
+#   verify   scripts/verify --policy (ci-light)   contract audit + workflow-lint via the verify entry
+#   build    SwiftSDK layer (xcode-heavy + ci-heavy-lock)   swift build + swift test + external consumer
+#   test     WebSDK, PythonSDK, ProjectAnalyzer layers (ci-light)
 #            npm ci + typecheck + vitest run + tsup build; pytest for both Python trees
 # The Stack layer (Docker Compose + Grafana assets) has no automated gate.
 # Codex review runs separately in review.yml on this repository's self-hosted runner.
@@ -27,13 +28,14 @@ concurrency:
 
 jobs:
   quality:
-    uses: LeePepe/shared-ci/.github/workflows/quality.yml@b97433c8185ac6c7a00c981eaaff5fed2d243e9d
+    uses: LeePepe/shared-ci/.github/workflows/quality.yml@25177317fce216e4471980d0f375a67de05b4148
     with:
-      runs-on: ubuntu-latest
+      meta-runs-on: ci-light
+      runs-on: ci-light
       setup-command: scripts/ci/setup.sh
       verify-command: scripts/verify --policy
-      build-command: spm_work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/lokikit-root-spm.XXXXXX")" && trap 'rm -rf "$spm_work" .build Package.resolved' EXIT && LOKIKIT_CI_SPM_DIR="$spm_work" VERIFY_MODE=ci scripts/verify --layer SwiftSDK && python3 sdks/swift/scripts/external_consumer.py --revision "$(git rev-parse HEAD)"
-      build-runs-on: self-hosted
+      build-command: spm_work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/lokikit-root-spm.XXXXXX")" && trap 'rm -rf "$spm_work" .build Package.resolved' EXIT && LOKIKIT_CI_SPM_DIR="$spm_work" VERIFY_MODE=ci ci-heavy-lock --pool xcode --slots 2 -- scripts/verify --layer SwiftSDK && ci-heavy-lock --pool xcode --slots 2 -- python3 sdks/swift/scripts/external_consumer.py --revision "$(git rev-parse HEAD)"
+      build-runs-on: xcode-heavy
       test-command: scripts/verify --layer WebSDK --layer PythonSDK --layer ProjectAnalyzer
       contract-audit: true
       workflow-lint: true
