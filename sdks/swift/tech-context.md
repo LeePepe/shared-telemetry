@@ -5,8 +5,8 @@ depends_on: []
 gate:
   contract: python3 sdks/swift/scripts/check_contract.py
   contract_tests: python3 sdks/swift/scripts/test_contract.py
-  build: swift build
-  test: swift test
+  build: bash sdks/swift/scripts/swift_gate.sh build
+  test: bash sdks/swift/scripts/swift_gate.sh test
 red_lines:
   - Telemetry and shipped logs carry metrics and allow-listed messages only; user content (text, audio, transcripts, prompts) never enters a payload.
   - LokiLogSink ships only allow-listed messages and finite, allow-listed numeric context; everything else is redacted before it leaves the process.

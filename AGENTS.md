@@ -33,8 +33,8 @@ contract change must land in every SDK at once (say so in Intent).
 
 ## Protocol
 
-Follow `LeePepe/shared-ci@fd8a187ef4872aa1aa69c4e9afec9782183cc02d/ai/agent-protocol.md`
-(https://github.com/LeePepe/shared-ci/blob/fd8a187ef4872aa1aa69c4e9afec9782183cc02d/ai/agent-protocol.md).
+Follow `LeePepe/shared-ci@b97433c8185ac6c7a00c981eaaff5fed2d243e9d/ai/agent-protocol.md`
+(https://github.com/LeePepe/shared-ci/blob/b97433c8185ac6c7a00c981eaaff5fed2d243e9d/ai/agent-protocol.md).
 It must be the same SHA as the `uses:` pins in `.github/workflows/`.
 
 ## Verify
@@ -89,7 +89,7 @@ Approved exceptions:
 
 ## Dependencies
 
-- `shared-ci` `fd8a187ef4872aa1aa69c4e9afec9782183cc02d` — https://github.com/LeePepe/shared-ci/blob/fd8a187ef4872aa1aa69c4e9afec9782183cc02d/ai/
+- `shared-ci` `b97433c8185ac6c7a00c981eaaff5fed2d243e9d` — https://github.com/LeePepe/shared-ci/blob/b97433c8185ac6c7a00c981eaaff5fed2d243e9d/ai/
 - No other shared library. External: TelemetryDeck SwiftSDK (SwiftSDK), aiohttp
   (PythonSDK), requests + PyYAML (ProjectAnalyzer).
 
