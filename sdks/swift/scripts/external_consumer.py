@@ -9,8 +9,8 @@ import subprocess
 import tempfile
 
 
-def run(*args, cwd):
-    subprocess.run(args, cwd=cwd, check=True)
+def run(*args, cwd, env=None):
+    subprocess.run(args, cwd=cwd, env=env, check=True)
 
 
 def main():
@@ -37,7 +37,10 @@ def main():
         manifest.write_text(content)
         cache = root / "spm-cache"
         cloned = root / "cloned-packages"
-        run("swift", "package", "resolve", "--disable-dependency-cache", "--cache-path", str(cache), cwd=consumer)
+        child_tmp = root / "tmp"
+        child_tmp.mkdir(parents=True, exist_ok=True)
+        child_env = {**os.environ, "TMPDIR": str(child_tmp)}
+        run("swift", "package", "resolve", "--disable-dependency-cache", "--cache-path", str(cache), cwd=consumer, env=child_env)
         pins = {entry["identity"]: entry["state"] for entry in json.loads((consumer / "Package.resolved").read_text())["pins"]}
         field = "revision" if args.revision else "version"
         if pins["shared-telemetry"][field] != requested:
@@ -48,13 +51,13 @@ def main():
             raise RuntimeError("resolved SDK documentation mismatch")
         if args.version and registry["releaseStatus"] != "released":
             raise RuntimeError("release tag ships an unreleased contract")
-        run("python3", str(checkout / "sdks/swift/scripts/check_contract.py"), cwd=checkout)
-        run("swift", "build", "--disable-dependency-cache", "--cache-path", str(cache), cwd=consumer)
-        run("swift", "test", "--disable-dependency-cache", "--cache-path", str(cache), cwd=consumer)
+        run("python3", str(checkout / "sdks/swift/scripts/check_contract.py"), cwd=checkout, env=child_env)
+        run("swift", "build", "--disable-dependency-cache", "--cache-path", str(cache), cwd=consumer, env=child_env)
+        run("swift", "test", "--disable-dependency-cache", "--cache-path", str(cache), cwd=consumer, env=child_env)
         run("xcodebuild", "-quiet", "-scheme", "LokiKitConsumer", "-destination", "generic/platform=iOS Simulator",
             "-derivedDataPath", str(root / "DerivedData"), "-clonedSourcePackagesDirPath", str(cloned),
             "-disablePackageRepositoryCache", "-packageCachePath", str(cache),
-            "CODE_SIGNING_ALLOWED=NO", "build-for-testing", cwd=consumer)
+            "CODE_SIGNING_ALLOWED=NO", "build-for-testing", cwd=consumer, env=child_env)
         print(f"SWIFT_CONSUMER_OK {field}={requested} pins={json.dumps(pins, sort_keys=True)}")
 
 
