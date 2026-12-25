@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   quality:
-    uses: LeePepe/shared-ci/.github/workflows/quality.yml@25177317fce216e4471980d0f375a67de05b4148
+    uses: LeePepe/shared-ci/.github/workflows/quality.yml@5cf248425305d25b6dbcf0fa176bc71d80eaef03
     with:
       meta-runs-on: ci-light
       runs-on: ci-light

@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   report:
-    uses: LeePepe/shared-ci/.github/workflows/stuck-pr-bot.yml@25177317fce216e4471980d0f375a67de05b4148
+    uses: LeePepe/shared-ci/.github/workflows/stuck-pr-bot.yml@5cf248425305d25b6dbcf0fa176bc71d80eaef03
     with:
       failure-hours: 2
       open-hours: 24
