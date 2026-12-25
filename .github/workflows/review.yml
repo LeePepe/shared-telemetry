@@ -1,17 +1,16 @@
 name: review
 
 # AI review for this repository's PRs.
-# pull_request_target evaluates this file from main, so it takes effect after merge.
-# Codex review runs on this repository's own self-hosted runner, whose service
-# environment selects the review provider (no launcher script). GitHub Actions
-# rejects `vars.*` in reusable-workflow caller `if:` conditions on
-# `pull_request_target` (`startup_failure` with 0 jobs), so `codex-review-target`
-# runs unconditionally like `VoxKit/review.yml` while `codex-review-gate` fails
-# closed unless the review job succeeds. Requiring the check is a separate Owner
-# ruleset step after positive/negative probe acceptance, with approved settings
-# and live readback.
+# Standard `pull_request` trigger so repository Actions settings do not need
+# `pull_request_target`; `codex-review.yml` guards against forks and checks out
+# only the trusted base commit (fetching PR head strictly as diff data).
+# Codex review runs on this repository's light self-hosted runner pool
+# (`shared-telemetry-light-1`), whose service environment selects the review
+# provider (no launcher script), while `codex-review-gate` fails closed unless
+# the review job succeeds. Requiring the check is a separate Owner ruleset step
+# after positive/negative probe acceptance, with approved settings and live readback.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
     branches: [main]
 
@@ -25,8 +24,9 @@ concurrency:
 
 jobs:
   codex-review-target:
-    uses: LeePepe/shared-ci/.github/workflows/codex-review.yml@b97433c8185ac6c7a00c981eaaff5fed2d243e9d
+    uses: LeePepe/shared-ci/.github/workflows/codex-review.yml@5cf248425305d25b6dbcf0fa176bc71d80eaef03
     with:
+      runs-on: '["self-hosted", "ci-light"]'
       codex-bin: /opt/homebrew/bin/codex
       rules-file: AGENTS.md
       owner-user-id: "13819054"
